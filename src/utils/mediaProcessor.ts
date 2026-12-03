@@ -178,6 +178,10 @@ export interface RenderVerticalOptions {
   exportSettings: ExportSettings;
   onProgress: (pct: number) => void;
   signal?: AbortSignal;
+  // Optional source window to render. Defaults to the full clip [0, duration].
+  // Used by the "Clip & Save" feature to export only a selected timeframe.
+  clipStart?: number;
+  clipEnd?: number;
 }
 
 export interface RenderVerticalResult {
@@ -226,6 +230,14 @@ export async function renderVerticalVideo(
     onProgress,
     signal,
   } = opts;
+
+  // Rendered source window (defaults to the full clip for normal export).
+  const windowStart = Math.max(0, Math.min(Number(opts.clipStart) || 0, duration));
+  const windowEnd = Math.max(
+    windowStart + 0.05,
+    Math.min(Number.isFinite(opts.clipEnd as number) ? (opts.clipEnd as number) : duration, duration)
+  );
+  const windowSpan = Math.max(0.05, windowEnd - windowStart);
 
   const outCanvas = document.createElement('canvas');
   outCanvas.width = exportSettings.width;
@@ -353,7 +365,7 @@ export async function renderVerticalVideo(
     const prevMuted = videoEl.muted;
     const prevTime = videoEl.currentTime;
     videoEl.muted = true;
-    await seekVideo(videoEl, 0);
+    await seekVideo(videoEl, windowStart);
     await videoEl.play();
 
     await new Promise<void>((resolve, reject) => {
@@ -367,9 +379,9 @@ export async function renderVerticalVideo(
         }
         const t = videoEl.currentTime;
         drawFrameAt(t);
-        onProgress(Math.min(99, Math.round((t / Math.max(0.1, duration)) * 100)));
+        onProgress(Math.min(99, Math.round(((t - windowStart) / windowSpan) * 100)));
 
-        if (videoEl.ended || t >= duration - 0.04) {
+        if (videoEl.ended || t >= windowEnd - 0.04) {
           cancelAnimationFrame(rafId);
           videoEl.pause();
           resolve();
@@ -383,7 +395,7 @@ export async function renderVerticalVideo(
       videoEl.currentTime = prevTime;
     });
   } else {
-    // Demo scene real-time paced render loop
+    // Demo scene real-time paced render loop (honoring the clip window)
     const startMs = performance.now();
     await new Promise<void>((resolve, reject) => {
       const step = () => {
@@ -392,10 +404,10 @@ export async function renderVerticalVideo(
           return;
         }
         const elapsed = (performance.now() - startMs) / 1000;
-        const t = Math.min(duration, elapsed);
+        const t = Math.min(windowEnd, windowStart + elapsed);
         drawFrameAt(t);
-        onProgress(Math.min(99, Math.round((t / Math.max(0.1, duration)) * 100)));
-        if (elapsed >= duration) {
+        onProgress(Math.min(99, Math.round((elapsed / windowSpan) * 100)));
+        if (elapsed >= windowSpan) {
           resolve();
           return;
         }

@@ -9,10 +9,12 @@ import {
   Sun,
   Moon,
   RotateCcw,
+  Scissors,
 } from 'lucide-react';
 import type {
   AiProviderConfig,
   AspectRatioPreset,
+  ClipRecord,
   CloudProjectRecord,
   CropKeyframe,
   CropMode,
@@ -53,6 +55,7 @@ import { SubtitleStudioPanel } from './components/SubtitleStudioPanel';
 import { ExportRenderPanel } from './components/ExportRenderPanel';
 import { AiSettingsPanel } from './components/AiSettingsPanel';
 import { CloudProjectsPanel } from './components/CloudProjectsPanel';
+import { ClipStudioPanel } from './components/ClipStudioPanel';
 
 function createInitialWindows(vw: number): Record<WindowId, FloatingWindowState> {
   const isCompact = vw < 1024;
@@ -112,6 +115,18 @@ function createInitialWindows(vw: number): Record<WindowId, FloatingWindowState>
       y: 88,
       width: 344,
       zIndex: 24,
+      movedByUser: false,
+    },
+    clips: {
+      id: 'clips',
+      title: 'Koleksi Clip',
+      open: false,
+      minimized: false,
+      x: Math.max(16, vw - 360),
+      y: 72,
+      width: 344,
+      zIndex: 25,
+      dockEdge: 'right',
       movedByUser: false,
     },
   };
@@ -271,6 +286,16 @@ export default function App() {
   const [renderedFileSizeMb, setRenderedFileSizeMb] = useState<number | null>(null);
   const renderAbortRef = useRef<AbortController | null>(null);
 
+  // Clip & Save state (Koleksi Clip)
+  const [clips, setClips] = useState<ClipRecord[]>([]);
+  const [clipStart, setClipStart] = useState(0);
+  const [clipDuration, setClipDuration] = useState(5);
+  const [isClipping, setIsClipping] = useState(false);
+  const [clipProgress, setClipProgress] = useState(0);
+  const [clipError, setClipError] = useState<string | null>(null);
+  const [clipNotice, setClipNotice] = useState<string | null>(null);
+  const clipAbortRef = useRef<AbortController | null>(null);
+
   // Floating workspace windows & responsive viewport tracking
   const [viewportWidth, setViewportWidth] = useState<number>(() =>
     typeof window !== 'undefined' ? window.innerWidth : 1440
@@ -420,15 +445,21 @@ export default function App() {
     probe.preload = 'metadata';
     probe.src = objectUrl;
     probe.onloadedmetadata = () => {
+      const dur =
+        Number.isFinite(probe.duration) && probe.duration > 0 ? probe.duration : 10;
       setMedia({
         name: file.name,
         url: objectUrl,
-        duration: Number.isFinite(probe.duration) && probe.duration > 0 ? probe.duration : 10,
+        duration: dur,
         width: probe.videoWidth || 1920,
         height: probe.videoHeight || 1080,
         isDemo: false,
       });
       setCurrentTime(0);
+      setClipStart(0);
+      setClipDuration(Math.min(5, dur));
+      setClipError(null);
+      setClipNotice(null);
       setKeyframes([
         {
           id: `kf-init-${Date.now()}`,
@@ -457,6 +488,10 @@ export default function App() {
       isDemo: true,
     });
     setCurrentTime(1.2);
+    setClipStart(0);
+    setClipDuration(Math.min(5, DEMO_VIDEO_DURATION));
+    setClipError(null);
+    setClipNotice(null);
     setKeyframes(DEMO_INITIAL_KEYFRAMES);
     setSubtitles(DEMO_INITIAL_SUBTITLES);
     setTrackingError(null);
@@ -674,6 +709,136 @@ export default function App() {
 
   const handleCancelRender = () => {
     renderAbortRef.current?.abort();
+  };
+
+  // ---- Clip & Save handlers ----
+  const handleSetClipStart = (raw: number) => {
+    const v = Number.isFinite(raw) ? raw : 0;
+    setClipStart(Math.max(0, Math.min(media.duration - 0.5, v)));
+  };
+
+  const handleSetClipDuration = (raw: number) => {
+    const v = Number.isFinite(raw) ? raw : 0.5;
+    const maxDur = Math.max(0.5, media.duration - clipStart);
+    setClipDuration(Math.max(0.5, Math.min(maxDur, v)));
+  };
+
+  const handleSetStartFromPlayhead = () => {
+    setClipStart(Math.max(0, Math.min(media.duration - 0.5, Number(currentTime.toFixed(2)))));
+  };
+
+  const handleSetEndFromPlayhead = () => {
+    const end = Math.min(media.duration, currentTime);
+    const dur = Math.max(0.5, end - clipStart);
+    setClipDuration(Number(dur.toFixed(2)));
+  };
+
+  const handleCreateClip = async () => {
+    if (media.isDemo || !uploadedFile) {
+      setClipError('Impor video nyata terlebih dahulu untuk membuat klip.');
+      return;
+    }
+    const start = Math.max(0, Math.min(clipStart, media.duration - 0.5));
+    const end = Math.min(media.duration, start + clipDuration);
+    if (end - start < 0.2) {
+      setClipError('Rentang klip terlalu pendek (minimal 0,2 detik).');
+      return;
+    }
+
+    setIsClipping(true);
+    setClipError(null);
+    setClipNotice(null);
+    setClipProgress(0);
+    const controller = new AbortController();
+    clipAbortRef.current = controller;
+
+    try {
+      const result = await renderVerticalVideo({
+        videoEl: videoRef.current,
+        isDemo: media.isDemo,
+        duration: media.duration,
+        sourceWidth: media.width,
+        sourceHeight: media.height,
+        aspectRatio,
+        cropMode,
+        manualCrop,
+        keyframes,
+        smoothing,
+        subtitles: subtitlesEnabled ? subtitles : [],
+        subtitleStyle,
+        exportSettings,
+        clipStart: start,
+        clipEnd: end,
+        onProgress: setClipProgress,
+        signal: controller.signal,
+      });
+
+      const url = URL.createObjectURL(result.blob);
+      const clip: ClipRecord = {
+        id: `clip-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        title: `Klip ${clips.length + 1} · ${start.toFixed(1)}–${end.toFixed(1)}s`,
+        createdAt: Date.now(),
+        sourceName: media.name,
+        clipStart: Number(start.toFixed(2)),
+        clipEnd: Number(end.toFixed(2)),
+        duration: Number((end - start).toFixed(2)),
+        videoUrl: url,
+        mimeType: result.mimeType,
+        extension: result.extension,
+        sizeMb: result.blob.size / (1024 * 1024),
+        snapshot: {
+          aspectRatio,
+          cropMode,
+          manualCrop,
+          smoothing,
+          deadzone,
+          keyframes,
+          subtitles,
+          subtitlesEnabled,
+          subtitleStyle,
+          exportSettings,
+        },
+      };
+      setClips((prev) => [clip, ...prev]);
+      setClipNotice(`Klip ${clip.duration.toFixed(1)}s ditambahkan ke Koleksi Clip.`);
+    } catch (err) {
+      setClipError(
+        err instanceof Error ? err.message : 'Gagal membuat klip.'
+      );
+    } finally {
+      setIsClipping(false);
+      clipAbortRef.current = null;
+    }
+  };
+
+  const handleCancelClip = () => {
+    clipAbortRef.current?.abort();
+  };
+
+  const handleDeleteClip = (id: string) => {
+    setClips((prev) => {
+      const target = prev.find((c) => c.id === id);
+      if (target) URL.revokeObjectURL(target.videoUrl);
+      return prev.filter((c) => c.id !== id);
+    });
+  };
+
+  const handleLoadClipToEditor = (clip: ClipRecord) => {
+    const s = clip.snapshot;
+    setAspectRatio(s.aspectRatio);
+    setCropMode(s.cropMode);
+    setManualCrop(s.manualCrop);
+    setSmoothing(s.smoothing);
+    setDeadzone(s.deadzone);
+    setKeyframes(s.keyframes);
+    setSubtitles(s.subtitles);
+    setSubtitlesEnabled(s.subtitlesEnabled);
+    setSubtitleStyle(s.subtitleStyle);
+    setExportSettings(s.exportSettings);
+    setClipStart(clip.clipStart);
+    setClipDuration(clip.duration);
+    handleSeek(clip.clipStart);
+    setClipNotice(`Setting "${clip.title}" dimuat ke editor untuk pengeditan lanjutan.`);
   };
 
   // Workspace Auth & Project Handlers (Server SQLite + Local Backup)
@@ -968,6 +1133,7 @@ export default function App() {
       label: user ? 'Proyek Saya' : 'Akun & Proyek',
       icon: <FolderKanban className="w-3.5 h-3.5" />,
     },
+    { id: 'clips', label: 'Koleksi Clip', icon: <Scissors className="w-3.5 h-3.5" /> },
   ];
 
   // Compute safe central stage insets on desktop so edge-docked windows never clip the preview
@@ -1208,6 +1374,37 @@ export default function App() {
           onImportProjectJson={handleImportProjectJson}
           saving={savingProject}
           projectNotice={projectNotice}
+        />
+      </FloatingWindow>
+
+      <FloatingWindow
+        win={windows.clips}
+        onFocus={focusWindow}
+        onMove={moveWindow}
+        onToggleMinimize={toggleMinimizeWindow}
+        onClose={closeWindow}
+      >
+        <ClipStudioPanel
+          mediaName={media.name}
+          duration={media.duration}
+          currentTime={currentTime}
+          isDemo={media.isDemo}
+          clipStart={clipStart}
+          clipDuration={clipDuration}
+          onChangeClipStart={handleSetClipStart}
+          onChangeClipDuration={handleSetClipDuration}
+          onSetStartFromPlayhead={handleSetStartFromPlayhead}
+          onSetEndFromPlayhead={handleSetEndFromPlayhead}
+          onSeek={handleSeek}
+          isClipping={isClipping}
+          clipProgress={clipProgress}
+          clipError={clipError}
+          clipNotice={clipNotice}
+          onCreateClip={handleCreateClip}
+          onCancelClip={handleCancelClip}
+          clips={clips}
+          onDeleteClip={handleDeleteClip}
+          onLoadClipToEditor={handleLoadClipToEditor}
         />
       </FloatingWindow>
     </div>

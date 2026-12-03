@@ -93,7 +93,7 @@ export interface VideoMediaMeta {
   isDemo: boolean;
 }
 
-export type WindowId = 'crop' | 'subtitles' | 'export' | 'ai-settings' | 'projects';
+export type WindowId = 'crop' | 'subtitles' | 'export' | 'ai-settings' | 'projects' | 'clips';
 
 export interface FloatingWindowState {
   id: WindowId;
@@ -138,5 +138,38 @@ export interface CloudProjectRecord {
   exportPreset: ExportPresetId;
   createdAt?: unknown;
   updatedAt?: unknown;
+}
+
+// Snapshot of the editing settings that produced a clip, so it can be
+// re-opened in the editor for further refinement ("menunggu editing selanjutnya").
+export interface ClipSettingsSnapshot {
+  aspectRatio: AspectRatioPreset;
+  cropMode: CropMode;
+  manualCrop: { centerX: number; centerY: number; zoom: number };
+  smoothing: number;
+  deadzone: number;
+  keyframes: CropKeyframe[];
+  subtitles: SubtitleWord[];
+  subtitlesEnabled: boolean;
+  subtitleStyle: SubtitleStyle;
+  exportSettings: ExportSettings;
+}
+
+// A rendered vertical clip extracted from a chosen source timeframe.
+export interface ClipRecord {
+  id: string;
+  title: string;
+  createdAt: number;
+  sourceName: string;
+  // Absolute source window in seconds.
+  clipStart: number;
+  clipEnd: number;
+  duration: number;
+  // Rendered output (in-memory object URL, valid for this session).
+  videoUrl: string;
+  mimeType: string;
+  extension: 'mp4' | 'webm';
+  sizeMb: number;
+  snapshot: ClipSettingsSnapshot;
 }
 

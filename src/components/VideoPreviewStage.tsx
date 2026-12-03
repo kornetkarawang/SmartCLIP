@@ -10,6 +10,8 @@ import {
   Smartphone,
   Monitor,
   Film,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import type {
   AspectRatioPreset,
@@ -80,6 +82,17 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
   const [viewMode, setViewMode] = useState<PreviewViewMode>('split');
   const [showSafeZone, setShowSafeZone] = useState(true);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
+
+  // Preview audio control (applies to the hidden <video> element of imported files).
+  const [volume, setVolume] = useState(1);
+  const [muted, setMuted] = useState(false);
+
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    v.volume = volume;
+    v.muted = muted;
+  }, [volume, muted, media.url, videoRef]);
 
   const sourceCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const verticalCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -498,9 +511,43 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
             </button>
           </div>
 
-          <div className="font-mono-tabular text-xs font-medium text-slate-700 dark:text-slate-200">
-            {formatTime(currentTime)} <span className="text-slate-400">/</span>{' '}
-            {formatTime(media.duration)}
+          <div className="flex items-center gap-3">
+            {/* Volume control (enabled for imported videos with audio) */}
+            <div className="flex items-center gap-1.5" title={media.isDemo ? 'Video demo tidak memiliki audio' : 'Volume pratinjau'}>
+              <button
+                type="button"
+                onClick={() => setMuted((m) => !m)}
+                disabled={media.isDemo}
+                aria-label={muted ? 'Bunyikan audio' : 'Bisukan audio'}
+                className="p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                {muted || volume === 0 ? (
+                  <VolumeX className="w-4 h-4" />
+                ) : (
+                  <Volume2 className="w-4 h-4" />
+                )}
+              </button>
+              <input
+                type="range"
+                aria-label="Volume pratinjau"
+                min={0}
+                max={1}
+                step={0.05}
+                value={muted ? 0 : volume}
+                disabled={media.isDemo}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  setVolume(val);
+                  setMuted(val === 0);
+                }}
+                className="w-16 accent-[#2f6f75] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              />
+            </div>
+
+            <div className="font-mono-tabular text-xs font-medium text-slate-700 dark:text-slate-200">
+              {formatTime(currentTime)} <span className="text-slate-400">/</span>{' '}
+              {formatTime(media.duration)}
+            </div>
           </div>
         </div>
 
