@@ -725,7 +725,8 @@ async function startServer() {
   if (isProduction) {
     const distPath = path.resolve(__dirname, 'dist');
     app.use(express.static(distPath));
-    app.get('*splat', (_req: Request, res: Response) => {
+    // Express 4 wildcard fallback (serves index.html for any non-API, non-asset path)
+    app.get('*', (_req: Request, res: Response) => {
       const indexFile = path.join(distPath, 'index.html');
       if (fs.existsSync(indexFile)) {
         res.sendFile(indexFile);

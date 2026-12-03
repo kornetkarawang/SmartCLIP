@@ -7,3 +7,6 @@ coverage/
 .env*
 !.env.example
 .data/
+
+# Build artifacts (generated in Docker build stage)
+server.js

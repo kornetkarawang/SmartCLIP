@@ -1,0 +1,24 @@
+# Build context exclusions — keep the image lean and avoid leaking secrets.
+node_modules
+dist
+server.js
+.data
+coverage
+
+# Local env / secrets (inject via -e or compose environment instead)
+.env
+.env.*
+!.env.example
+
+# VCS & tooling
+.git
+.gitignore
+bun.lock
+Dockerfile
+.dockerignore
+docker-compose.yml
+*.log
+
+# Docs
+DEPLOY.md
+README*

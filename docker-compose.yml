@@ -1,0 +1,26 @@
+services:
+  smartclip:
+    build: .
+    image: smartclip:latest
+    container_name: smartclip
+    restart: unless-stopped
+    ports:
+      # Bound to localhost only — expose via a reverse proxy (Caddy/nginx) with HTTPS.
+      # Change to "3000:3000" only if you want it reachable directly on the public IP.
+      - "127.0.0.1:3000:3000"
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      # REQUIRED for stable login sessions across restarts.
+      # Without it the server generates a random secret each boot and
+      # every user is logged out after a container restart.
+      SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET is required — set it in .env}
+      # Optional: enables server-side Gemini AI (detect-subject / transcribe).
+      # Leave empty to use the in-app "Generic OpenAI-compatible" provider instead.
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    volumes:
+      # Persist the SQLite database + user data across rebuilds.
+      - smartclip-data:/app/.data
+
+volumes:
+  smartclip-data:
