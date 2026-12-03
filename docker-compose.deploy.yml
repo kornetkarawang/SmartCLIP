@@ -1,0 +1,22 @@
+# VPS deploy using the image published to Docker Hub by the GitHub Action.
+# No build here — CI builds & pushes devlover0594/smartclip on every push to main.
+# Run:  docker compose -f docker-compose.deploy.yml up -d
+services:
+  smartclip:
+    image: devlover0594/smartclip:latest
+    pull_policy: always          # always fetch the newest CI image (Compose v2.17+)
+    container_name: smartclip
+    restart: unless-stopped
+    ports:
+      # localhost only — front it with Caddy/nginx + HTTPS
+      - "127.0.0.1:3000:3000"
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET is required — set it in .env}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    volumes:
+      - smartclip-data:/app/.data
+
+volumes:
+  smartclip-data:

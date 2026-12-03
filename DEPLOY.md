@@ -33,13 +33,24 @@ GEMINI_API_KEY=<optional: your Gemini key to enable server-side AI>
 ```
 > `SESSION_SECRET` is required by compose. `GEMINI_API_KEY` is optional — without it the AI features fall back to the in-app "Generic OpenAI-compatible" provider.
 
-## 3. Build & run
+## 3. Run
+
+### Option A — pull the image built by GitHub Actions (recommended)
+Every push to `main` publishes `devlover0594/smartclip:latest` to Docker Hub.
+```bash
+docker compose -f docker-compose.deploy.yml up -d
+docker compose -f docker-compose.deploy.yml logs -f smartclip
+```
+To update later: `docker compose -f docker-compose.deploy.yml pull && docker compose -f docker-compose.deploy.yml up -d`
+> If your Compose is older than v2.17 (no `pull_policy`), run `docker pull devlover0594/smartclip:latest` first.
+
+### Option B — build the image on the VPS
 ```bash
 docker compose up -d --build
-docker compose ps
 docker compose logs -f smartclip      # should print: SmartCLIP server listening on http://localhost:3000
 ```
-The app binds to **127.0.0.1:3000** (localhost only). Verify it locally on the VPS:
+
+Either way the app binds to **127.0.0.1:3000** (localhost only). Verify locally on the VPS:
 ```bash
 curl -s http://127.0.0.1:3000/api/health   # -> {"ok":true,...}
 ```
