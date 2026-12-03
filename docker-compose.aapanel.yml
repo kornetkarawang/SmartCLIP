@@ -1,0 +1,30 @@
+# SmartCLIP — aaPanel Docker "Compose / 编排" file
+# Paste this into: aaPanel -> Docker -> Compose (编排) -> Add Compose.
+# Pulls the image published by GitHub Actions (no build on the VPS).
+#
+# BEFORE deploying:
+#   1) Replace SESSION_SECRET with a long random fixed string (openssl rand -hex 32).
+#   2) Optionally set GEMINI_API_KEY for server-side AI (leave empty to use the
+#      in-app "Generic OpenAI-compatible" provider).
+#   3) The container listens on 127.0.0.1:3000 only -> front it with aaPanel's
+#      Nginx Reverse Proxy + SSL (see DEPLOY.md "aaPanel" section).
+
+version: "3.8"
+
+services:
+  smartclip:
+    image: devlover0594/smartclip:latest
+    container_name: smartclip
+    restart: always
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - SESSION_SECRET=ganti-dengan-secret-acak-yang-panjang-dan-tetap
+      - GEMINI_API_KEY=
+    volumes:
+      - smartclip-data:/app/.data
+
+volumes:
+  smartclip-data:

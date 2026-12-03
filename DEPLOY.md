@@ -105,6 +105,48 @@ git pull
 docker compose up -d --build
 ```
 
+## aaPanel deployment (Docker Compose + Nginx reverse proxy)
+
+aaPanel runs containers through its Docker module. Use the published image (no build).
+
+### 1. Add the Compose project
+- aaPanel -> **Docker** -> **Compose (编排)** -> **Add Compose**.
+- Project name: `smartclip`. Paste the contents of **`docker-compose.aapanel.yml`**.
+- Edit `SESSION_SECRET` (and optional `GEMINI_API_KEY`) **before** deploying.
+- Submit -> aaPanel pulls `devlover0594/smartclip:latest` and starts it.
+- (Image is public, so no Docker Hub login needed. If you make it private: Docker -> Hub -> log in to Docker Hub first.)
+
+### 2. Reverse proxy + HTTPS (aaPanel's own Nginx)
+1. **Website -> Add Site**: enter your domain (e.g. `smartclip.example.com`), no PHP needed.
+2. Site **Settings -> Reverse Proxy -> Add reverse proxy**:
+   - Proxy name: `smartclip`
+   - Target URL: `http://127.0.0.1:3000`
+   - Save.
+3. **SSL -> Let's Encrypt**: issue a cert for the domain, enable **Force HTTPS**.
+
+### 3. Required Nginx tweaks for SmartCLIP (important)
+The AI endpoints (`/api/ai/transcribe`, `/api/ai/detect-subject`) POST **multi-MB bodies** (server limit 50MB) and can take ~60s. Nginx defaults will break them (413 / 504). In the reverse-proxy config (Site -> Reverse Proxy -> the proxy -> **Config file**, or the site's `.conf`), add inside the `location` block:
+```nginx
+client_max_body_size 60m;      # > the app's 50MB JSON limit
+proxy_read_timeout 180s;       # long AI calls
+proxy_send_timeout 180s;
+proxy_connect_timeout 60s;
+proxy_set_header Host $host;
+proxy_set_header X-Real-IP $remote_addr;
+proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+proxy_set_header X-Forwarded-Proto $scheme;
+```
+Reload Nginx after editing.
+
+### 4. Updating SmartCLIP (aaPanel)
+After a new push to `main` (CI refreshes `:latest`):
+- aaPanel -> Docker -> Compose -> `smartclip` -> **Re-pull image / redeploy**, or in the terminal:
+```bash
+docker pull devlover0594/smartclip:latest
+docker compose -f <aapanel-compose-path>/docker-compose.yml up -d
+```
+Data persists in the named volume `smartclip_smartclip-data`.
+
 ## Notes / gotchas
 - **esbuild peer conflict**: install flags use `--legacy-peer-deps` (root pins esbuild@^0.25, Vite 8 wants ^0.27/0.28). Don't remove the flag or the build fails.
 - **`node:sqlite` is experimental** on Node 22 (prints a warning, works fine). The image pins `node:22-bookworm-slim`.
