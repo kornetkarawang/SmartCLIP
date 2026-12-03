@@ -723,15 +723,61 @@ export default function App() {
     setClipDuration(Math.max(0.5, Math.min(maxDur, v)));
   };
 
-  const handleSetStartFromPlayhead = () => {
-    setClipStart(Math.max(0, Math.min(media.duration - 0.5, Number(currentTime.toFixed(2)))));
+  const handleMarkIn = () => {
+    // Keep the existing Out point; move In to the playhead and adjust duration.
+    const currentOut = Math.min(media.duration, clipStart + clipDuration);
+    const inT = Math.max(0, Math.min(media.duration - 0.5, Number(currentTime.toFixed(2))));
+    setClipStart(inT);
+    setClipDuration(Math.max(0.5, Number((currentOut - inT).toFixed(2))));
   };
 
-  const handleSetEndFromPlayhead = () => {
-    const end = Math.min(media.duration, currentTime);
-    const dur = Math.max(0.5, end - clipStart);
-    setClipDuration(Number(dur.toFixed(2)));
+  const handleMarkOut = () => {
+    // Keep the existing In point; move Out to the playhead.
+    const outT = Math.min(
+      media.duration,
+      Math.max(clipStart + 0.5, Number(currentTime.toFixed(2)))
+    );
+    setClipDuration(Number((outT - clipStart).toFixed(2)));
   };
+
+  // Keyboard shortcuts: I = Mark In, O = Mark Out (ignored while busy or typing).
+  const markHandlersRef = useRef<{ in: () => void; out: () => void; busy: boolean }>({
+    in: () => {},
+    out: () => {},
+    busy: false,
+  });
+  useEffect(() => {
+    markHandlersRef.current = {
+      in: handleMarkIn,
+      out: handleMarkOut,
+      busy: isClipping || isRendering,
+    };
+  });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      const key = e.key.toLowerCase();
+      if (key === 'i') {
+        e.preventDefault();
+        markHandlersRef.current.in();
+      } else if (key === 'o') {
+        e.preventDefault();
+        markHandlersRef.current.out();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const handleCreateClip = async () => {
     if (media.isDemo || !uploadedFile) {
@@ -1136,6 +1182,10 @@ export default function App() {
     { id: 'clips', label: 'Koleksi Clip', icon: <Scissors className="w-3.5 h-3.5" /> },
   ];
 
+  // Derived clip window (Mark In / Mark Out) for the preview timeline + panel.
+  const clipIn = clipStart;
+  const clipOut = Math.min(media.duration, clipStart + clipDuration);
+
   // Compute safe central stage insets on desktop so edge-docked windows never clip the preview
   let stageLeftInset = 20;
   let stageRightInset = 20;
@@ -1251,6 +1301,10 @@ export default function App() {
         subtitlesEnabled={subtitlesEnabled}
         onImportFile={handleImportFile}
         onLoadDemo={handleLoadDemo}
+        onMarkIn={handleMarkIn}
+        onMarkOut={handleMarkOut}
+        clipIn={clipIn}
+        clipOut={clipOut}
         leftInset={stageLeftInset}
         rightInset={stageRightInset}
       />
@@ -1393,8 +1447,8 @@ export default function App() {
           clipDuration={clipDuration}
           onChangeClipStart={handleSetClipStart}
           onChangeClipDuration={handleSetClipDuration}
-          onSetStartFromPlayhead={handleSetStartFromPlayhead}
-          onSetEndFromPlayhead={handleSetEndFromPlayhead}
+          onMarkIn={handleMarkIn}
+          onMarkOut={handleMarkOut}
           onSeek={handleSeek}
           isClipping={isClipping}
           clipProgress={clipProgress}

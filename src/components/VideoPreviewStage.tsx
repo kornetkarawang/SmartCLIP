@@ -12,6 +12,8 @@ import {
   Film,
   Volume2,
   VolumeX,
+  Scissors,
+  Bookmark,
 } from 'lucide-react';
 import type {
   AspectRatioPreset,
@@ -54,6 +56,10 @@ interface VideoPreviewStageProps {
   subtitlesEnabled: boolean;
   onImportFile: (file: File) => void;
   onLoadDemo: () => void;
+  onMarkIn: () => void;
+  onMarkOut: () => void;
+  clipIn: number;
+  clipOut: number;
   leftInset?: number;
   rightInset?: number;
 }
@@ -76,6 +82,10 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
   subtitlesEnabled,
   onImportFile,
   onLoadDemo,
+  onMarkIn,
+  onMarkOut,
+  clipIn,
+  clipOut,
   leftInset = 16,
   rightInset = 16,
 }) => {
@@ -509,6 +519,29 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
             >
               <RotateCw className="w-4 h-4" />
             </button>
+
+            <span className="mx-1 h-6 w-px bg-slate-200 dark:bg-slate-700" aria-hidden />
+
+            <button
+              type="button"
+              onClick={onMarkIn}
+              aria-label="Tandai awal klip (Mark In)"
+              title="Mark In (pintasan: I)"
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-[#2f6f75]/40 text-[#265c61] bg-[#2f6f75]/10 hover:bg-[#2f6f75]/20 dark:border-[#45939a]/40 dark:text-[#86cfd6] dark:bg-[#45939a]/15 dark:hover:bg-[#45939a]/25 transition-colors"
+            >
+              <Scissors className="w-3.5 h-3.5" />
+              In
+            </button>
+            <button
+              type="button"
+              onClick={onMarkOut}
+              aria-label="Tandai akhir klip (Mark Out)"
+              title="Mark Out (pintasan: O)"
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-amber-400/50 text-amber-700 bg-amber-500/10 hover:bg-amber-500/20 dark:border-amber-500/40 dark:text-amber-300 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 transition-colors"
+            >
+              <Bookmark className="w-3.5 h-3.5" />
+              Out
+            </button>
           </div>
 
           <div className="flex items-center gap-3">
@@ -566,6 +599,25 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
 
           {/* Visual tracks below scrubber */}
           <div className="relative h-5 mt-1 rounded bg-slate-100 dark:bg-slate-900 overflow-hidden border border-slate-200/70 dark:border-slate-800">
+            {/* Mark In / Mark Out selection band */}
+            <div
+              className="absolute top-0 bottom-0 bg-[#2f6f75]/15 dark:bg-[#45939a]/20 pointer-events-none"
+              style={{
+                left: `${(clipIn / Math.max(0.1, media.duration)) * 100}%`,
+                width: `${(Math.max(0, clipOut - clipIn) / Math.max(0.1, media.duration)) * 100}%`,
+              }}
+            />
+            <div
+              className="absolute top-0 bottom-0 w-0.5 bg-[#2f6f75] dark:bg-[#45939a] pointer-events-none"
+              style={{ left: `${(clipIn / Math.max(0.1, media.duration)) * 100}%` }}
+              title={`In ${clipIn.toFixed(1)}s`}
+            />
+            <div
+              className="absolute top-0 bottom-0 w-0.5 bg-amber-500 pointer-events-none"
+              style={{ left: `${(clipOut / Math.max(0.1, media.duration)) * 100}%` }}
+              title={`Out ${clipOut.toFixed(1)}s`}
+            />
+
             {/* Subtitle word blocks */}
             {subtitles.map((w) => {
               const leftPct = (w.start / Math.max(0.1, media.duration)) * 100;

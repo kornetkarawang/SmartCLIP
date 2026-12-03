@@ -6,6 +6,20 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-03
+### Added
+- **Mark In / Mark Out**: set the clip start and end directly from the playhead
+  with dedicated **In** / **Out** buttons on the preview transport bar, keeping
+  the opposite point fixed (standard NLE behavior).
+- Keyboard shortcuts: press **I** for Mark In and **O** for Mark Out (ignored
+  while rendering/clipping or when typing in a field).
+- The selected In/Out range is visualized as a highlighted band with edge
+  markers on the main timeline scrubber.
+
+### Changed
+- The "Koleksi Clip" panel buttons are relabeled from "Mulai/Akhir" to
+  **Mark In / Mark Out** and share the same handlers as the preview.
+
 ## [0.2.0] - 2026-12-03
 ### Added
 - **Preview volume control** on the video stage: mute toggle + volume slider for
@@ -51,6 +65,7 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   export, Express + SQLite backend, and Gemini / OpenAI-compatible AI providers.
 
 [Unreleased]: https://github.com/kornetkarawang/SmartCLIP/commits/main
+[0.3.0]: https://github.com/kornetkarawang/SmartCLIP/commits/main
 [0.2.0]: https://github.com/kornetkarawang/SmartCLIP/commit/7bf3866
 [0.1.0]: https://github.com/kornetkarawang/SmartCLIP/commit/5a05b29
 [0.0.1]: https://github.com/kornetkarawang/SmartCLIP/commit/ff0bc91

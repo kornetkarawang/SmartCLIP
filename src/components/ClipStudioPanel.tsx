@@ -22,8 +22,8 @@ interface ClipStudioPanelProps {
   clipDuration: number;
   onChangeClipStart: (v: number) => void;
   onChangeClipDuration: (v: number) => void;
-  onSetStartFromPlayhead: () => void;
-  onSetEndFromPlayhead: () => void;
+  onMarkIn: () => void;
+  onMarkOut: () => void;
   onSeek: (t: number) => void;
   isClipping: boolean;
   clipProgress: number;
@@ -52,8 +52,8 @@ export const ClipStudioPanel: React.FC<ClipStudioPanelProps> = ({
   clipDuration,
   onChangeClipStart,
   onChangeClipDuration,
-  onSetStartFromPlayhead,
-  onSetEndFromPlayhead,
+  onMarkIn,
+  onMarkOut,
   onSeek,
   isClipping,
   clipProgress,
@@ -139,19 +139,21 @@ export const ClipStudioPanel: React.FC<ClipStudioPanelProps> = ({
         <div className="grid grid-cols-3 gap-1.5">
           <button
             type="button"
-            onClick={onSetStartFromPlayhead}
+            onClick={onMarkIn}
+            title="Tandai titik awal (In) di playhead — pintasan: I"
             className="flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-medium border border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/70 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
             <Scissors className="w-3 h-3" />
-            Mulai
+            Mark In
           </button>
           <button
             type="button"
-            onClick={onSetEndFromPlayhead}
+            onClick={onMarkOut}
+            title="Tandai titik akhir (Out) di playhead — pintasan: O"
             className="flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-medium border border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/70 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
             <Film className="w-3 h-3" />
-            Akhir
+            Mark Out
           </button>
           <button
             type="button"
