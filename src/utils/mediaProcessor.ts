@@ -25,7 +25,9 @@ export async function sampleFramesForTracking(
   videoEl: HTMLVideoElement | null,
   isDemo: boolean,
   duration: number,
-  sampleCount: number = 8
+  sampleCount: number = 8,
+  regionStart = 0,
+  regionEnd = duration
 ): Promise<SampledFrame[]> {
   const count = Math.max(2, Math.min(16, sampleCount));
   const canvas = document.createElement('canvas');
@@ -36,10 +38,13 @@ export async function sampleFramesForTracking(
 
   const frames: SampledFrame[] = [];
   const safeDuration = Math.max(0.5, duration);
+  const rStart = Math.max(0, Math.min(regionStart, safeDuration));
+  const rEnd = Math.max(rStart + 0.1, Math.min(regionEnd, safeDuration));
+  const span = rEnd - rStart;
 
   if (isDemo || !videoEl) {
     for (let i = 0; i < count; i++) {
-      const time = (safeDuration * i) / Math.max(1, count - 1);
+      const time = rStart + (span * i) / Math.max(1, count - 1);
       drawDemoLandscapeFrame(ctx, canvas.width, canvas.height, time);
       frames.push({
         time: Number(time.toFixed(2)),
@@ -55,7 +60,7 @@ export async function sampleFramesForTracking(
   if (!wasPaused) videoEl.pause();
 
   for (let i = 0; i < count; i++) {
-    const time = Math.min(safeDuration - 0.05, (safeDuration * i) / Math.max(1, count - 1));
+    const time = Math.min(rEnd, rStart + (span * i) / Math.max(1, count - 1));
     await seekVideo(videoEl, time);
     ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
     frames.push({

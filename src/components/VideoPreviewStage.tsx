@@ -598,7 +598,7 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
           />
 
           {/* Visual tracks below scrubber */}
-          <div className="relative h-5 mt-1 rounded bg-slate-100 dark:bg-slate-900 overflow-hidden border border-slate-200/70 dark:border-slate-800">
+          <div className="relative h-6 mt-1 rounded bg-slate-100 dark:bg-slate-900 overflow-hidden border border-slate-200/70 dark:border-slate-800">
             {/* Mark In / Mark Out selection band */}
             <div
               className="absolute top-0 bottom-0 bg-[#2f6f75]/15 dark:bg-[#45939a]/20 pointer-events-none"
@@ -645,8 +645,8 @@ export const VideoPreviewStage: React.FC<VideoPreviewStageProps> = ({
                   onClick={() => onSeek(kf.time)}
                   title={`Keyframe ${kf.time.toFixed(1)}s`}
                   aria-label={`Lompat ke keyframe ${kf.time.toFixed(1)} detik`}
-                  style={{ left: `calc(${leftPct}% - 4px)` }}
-                  className="absolute top-0.5 w-2 h-2 rotate-45 bg-amber-500 hover:scale-125 transition-transform"
+                  style={{ left: `calc(${leftPct}% - 5px)` }}
+                  className="absolute top-1 z-20 w-2.5 h-2.5 rotate-45 rounded-[2px] bg-violet-500 border border-white/80 shadow-sm hover:scale-125 hover:bg-violet-400 transition-transform dark:border-slate-900"
                 />
               );
             })}

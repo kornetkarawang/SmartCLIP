@@ -491,6 +491,213 @@ async function startServer() {
     }
   });
 
+  // Active Speaker detection across sampled frames (for speaker-tracking auto reframe)
+  app.post('/api/ai/active-speaker', async (req: Request, res: Response) => {
+    try {
+      const {
+        frames,
+        provider = 'gemini',
+        geminiModel = 'gemini-4-hydrogen',
+        openaiConfig,
+      } = req.body ?? {};
+
+      if (!Array.isArray(frames) || frames.length === 0 || frames.length > 24) {
+        return res.status(400).json({ error: 'Kirim antara 1 hingga 24 frame video untuk dianalisis.' });
+      }
+
+      const cleanFrames = frames.map((f: { time?: number; imageBase64?: string; mimeType?: string }) => ({
+        time: Number(f.time) || 0,
+        imageBase64: stripDataUrlPrefix(String(f.imageBase64 || '')),
+        mimeType: f.mimeType || 'image/jpeg',
+      }));
+
+      if (cleanFrames.some((f) => !f.imageBase64)) {
+        return res.status(400).json({ error: 'Data gambar frame tidak valid.' });
+      }
+
+      const speakerInstruction =
+        'Identifikasi PEMBICARA AKTIF pada setiap frame — orang yang paling mungkin sedang berbicara ' +
+        '(mulut terbuka/bergerak, gestur, orientasi kepala ke kamera, atau satu-satunya orang di frame). ' +
+        'Tetapkan speakerId integer yang KONSISTEN untuk orang yang sama antar frame. ' +
+        'Untuk setiap frame kembalikan koordinat pusat wajah/kepala pembicara aktif (centerX, centerY 0.0-1.0), ' +
+        'perkiraan boxWidth/boxHeight (0.0-1.0), isSpeaking (boolean), confidence (0.0-1.0), dan label singkat ' +
+        'pembicara dalam Bahasa Indonesia (mis. "Pembicara 1", "Wanita kiri").';
+
+      const mapSpeakerTracks = (rawTracks: any[]): Array<{
+        time: number; centerX: number; centerY: number; boxWidth: number; boxHeight: number;
+        speakerId: number; isSpeaking: boolean; confidence: number; label: string;
+      }> =>
+        cleanFrames.map((frame, idx) => {
+          const item = rawTracks[idx] ?? rawTracks[0] ?? {};
+          const sid = Number(item.speakerId);
+          return {
+            time: frame.time,
+            centerX: clamp01(item.centerX, 0.5),
+            centerY: clamp01(item.centerY, 0.4),
+            boxWidth: clamp01(item.boxWidth, 0.3),
+            boxHeight: clamp01(item.boxHeight, 0.5),
+            speakerId: Number.isFinite(sid) ? Math.max(0, Math.round(sid)) : 0,
+            isSpeaking: item.isSpeaking === undefined ? true : Boolean(item.isSpeaking),
+            confidence: clamp01(item.confidence, 0.8),
+            label: typeof item.label === 'string' && item.label ? item.label : 'Pembicara',
+          };
+        });
+
+      const runGeminiSpeaker = async () => {
+        const ai = getGeminiClient();
+        if (!ai) {
+          throw new Error(
+            'GEMINI_API_KEY belum dikonfigurasi di server. Atur di panel Secrets atau gunakan provider Generic OpenAI.'
+          );
+        }
+
+        const parts: Array<{ inlineData?: { mimeType: string; data: string }; text?: string }> = [];
+        cleanFrames.forEach((frame, idx) => {
+          parts.push({ text: `Frame #${idx + 1} pada detik ${frame.time.toFixed(2)}:` });
+          parts.push({ inlineData: { mimeType: frame.mimeType, data: frame.imageBase64 } });
+        });
+        parts.push({
+          text: `Analisis ${cleanFrames.length} frame berurutan ini untuk pelacakan pembicara aktif (auto reframe 9:16). ${speakerInstruction}`,
+        });
+
+        const allowedGeminiModels = ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'];
+        const primaryGemini = allowedGeminiModels.includes(geminiModel) ? geminiModel : 'gemini-4-hydrogen';
+        const geminiChain = buildModelChain(primaryGemini, allowedGeminiModels);
+
+        return executeWithModelFallback(geminiChain, async (model) => {
+          const response = await ai.models.generateContent({
+            model,
+            contents: { parts },
+            config: {
+              ...(model === 'gemini-4-hydrogen'
+                ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
+                : {}),
+              responseMimeType: 'application/json',
+              responseSchema: {
+                type: Type.OBJECT,
+                properties: {
+                  tracks: {
+                    type: Type.ARRAY,
+                    items: {
+                      type: Type.OBJECT,
+                      properties: {
+                        time: { type: Type.NUMBER },
+                        centerX: { type: Type.NUMBER },
+                        centerY: { type: Type.NUMBER },
+                        boxWidth: { type: Type.NUMBER },
+                        boxHeight: { type: Type.NUMBER },
+                        speakerId: { type: Type.INTEGER },
+                        isSpeaking: { type: Type.BOOLEAN },
+                        confidence: { type: Type.NUMBER },
+                        label: { type: Type.STRING },
+                      },
+                      required: ['time', 'centerX', 'centerY', 'speakerId', 'isSpeaking'],
+                    },
+                  },
+                },
+                required: ['tracks'],
+              },
+            },
+          });
+
+          const parsed = JSON.parse((response.text ?? '{}').trim());
+          return mapSpeakerTracks(Array.isArray(parsed?.tracks) ? parsed.tracks : []);
+        });
+      };
+
+      if (provider === 'openai') {
+        const check = validateExternalBaseUrl(openaiConfig?.baseUrl);
+        if (!check.valid) {
+          return res.status(400).json({ error: check.error });
+        }
+        const apiKey = String(openaiConfig?.apiKey || '').trim();
+        if (!apiKey) {
+          return res.status(400).json({ error: 'API Key untuk provider Generic OpenAI belum diisi.' });
+        }
+
+        const primaryVision = String(openaiConfig?.visionModel || openaiConfig?.model || 'gpt-4o-mini').trim();
+        const fallbackList = Array.isArray(openaiConfig?.visionFallbacks)
+          ? openaiConfig.visionFallbacks.map(String)
+          : [];
+        const visionChain = buildModelChain(primaryVision, fallbackList, 'gpt-4o-mini');
+        const endpoint = `${normalizeOpenAiBaseUrl(check.url)}/chat/completions`;
+
+        const contentParts: Array<Record<string, unknown>> = [
+          {
+            type: 'text',
+            text:
+              `Analisis urutan ${cleanFrames.length} frame video landscape ini (timestamp detik: ` +
+              `${cleanFrames.map((f) => f.time.toFixed(2)).join(', ')}). ${speakerInstruction} ` +
+              'Kembalikan JSON murni {"tracks":[{"time":number,"centerX":number,"centerY":number,' +
+              '"boxWidth":number,"boxHeight":number,"speakerId":integer,"isSpeaking":boolean,' +
+              '"confidence":number,"label":string}]}.',
+          },
+        ];
+        for (const frame of cleanFrames) {
+          contentParts.push({ type: 'image_url', image_url: { url: `data:${frame.mimeType};base64,${frame.imageBase64}` } });
+        }
+
+        try {
+          const exec = await executeWithModelFallback(visionChain, async (model) => {
+            const upstream = await fetch(endpoint, {
+              method: 'POST',
+              headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                model,
+                response_format: { type: 'json_object' },
+                messages: [
+                  { role: 'system', content: 'Kamu adalah AI Active Speaker Tracker presisi tinggi. Selalu kembalikan JSON murni tanpa markdown.' },
+                  { role: 'user', content: contentParts },
+                ],
+              }),
+              signal: AbortSignal.timeout(45000),
+            });
+            if (!upstream.ok) {
+              const errText = await upstream.text().catch(() => '');
+              throw new Error(`HTTP ${upstream.status}: ${errText.slice(0, 140) || upstream.statusText}`);
+            }
+            const json = await upstream.json();
+            const rawContent = json?.choices?.[0]?.message?.content ?? '{}';
+            const parsed = JSON.parse(rawContent);
+            return mapSpeakerTracks(Array.isArray(parsed?.tracks) ? parsed.tracks : []);
+          });
+
+          return res.json({
+            tracks: exec.result,
+            provider: 'openai',
+            model: exec.modelUsed,
+            fallbackUsed: exec.fallbackUsed,
+            attemptedModels: exec.attemptedModels,
+          });
+        } catch (openaiErr) {
+          if (openaiConfig?.fallbackToGemini && getGeminiClient()) {
+            const geminiExec = await runGeminiSpeaker();
+            return res.json({
+              tracks: geminiExec.result,
+              provider: 'gemini',
+              model: geminiExec.modelUsed,
+              fallbackUsed: true,
+              attemptedModels: [...visionChain, ...geminiExec.attemptedModels],
+            });
+          }
+          throw openaiErr;
+        }
+      }
+
+      const geminiExec = await runGeminiSpeaker();
+      return res.json({
+        tracks: geminiExec.result,
+        provider: 'gemini',
+        model: geminiExec.modelUsed,
+        fallbackUsed: geminiExec.fallbackUsed,
+        attemptedModels: geminiExec.attemptedModels,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal mendeteksi pembicara aktif.';
+      return res.status(500).json({ error: msg });
+    }
+  });
+
   // Automatic Transcription with word-level timestamps & flexible model fallback
   app.post('/api/ai/transcribe', async (req: Request, res: Response) => {
     try {

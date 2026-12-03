@@ -93,7 +93,7 @@ export interface VideoMediaMeta {
   isDemo: boolean;
 }
 
-export type WindowId = 'crop' | 'subtitles' | 'export' | 'ai-settings' | 'projects' | 'clips';
+export type WindowId = 'crop' | 'subtitles' | 'export' | 'ai-settings' | 'projects' | 'clips' | 'track';
 
 export interface FloatingWindowState {
   id: WindowId;

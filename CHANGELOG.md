@@ -6,6 +6,32 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-03
+### Fixed
+- **Keyframe markers** now render clearly on the preview timeline: larger,
+  distinct violet diamonds with a border and higher z-index, and a taller track,
+  so every marked keyframe is visible (previously they were tiny and the same
+  color as the Out marker, making additions easy to miss).
+
+### Added
+- **Video Track** floating window: a full-width source timeline with draggable
+  Trim In/Out handles, playhead scrubbing, cut-point ticks, and keyframe markers.
+- **Cut**: split the In–Out region at the playhead into segments; each segment
+  can be previewed or rendered straight into the Koleksi Clip; remove or clear
+  individual cuts.
+- **Trim**: adjust In/Out by dragging the track handles or via Trim In / Trim Out
+  buttons (cut points outside the trimmed range are pruned automatically).
+- **Active Speaker Detection + auto reframe**: new `/api/ai/active-speaker`
+  endpoint (Gemini + OpenAI-compatible with model fallback) detects the currently
+  speaking person per sampled frame; the app builds speaker-tracking crop
+  keyframes (hold-on-gap, switch on speaker change) over the selected In–Out
+  region so the portrait framing follows the active speaker. Triggered from the
+  Video Track window.
+
+### Changed
+- `sampleFramesForTracking` accepts an optional `[regionStart, regionEnd]` window.
+- Clip rendering is shared by the Koleksi Clip panel and Video Track segments.
+
 ## [0.3.0] - 2026-12-03
 ### Added
 - **Mark In / Mark Out**: set the clip start and end directly from the playhead
@@ -65,6 +91,7 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   export, Express + SQLite backend, and Gemini / OpenAI-compatible AI providers.
 
 [Unreleased]: https://github.com/kornetkarawang/SmartCLIP/commits/main
+[0.4.0]: https://github.com/kornetkarawang/SmartCLIP/commits/main
 [0.3.0]: https://github.com/kornetkarawang/SmartCLIP/commits/main
 [0.2.0]: https://github.com/kornetkarawang/SmartCLIP/commit/7bf3866
 [0.1.0]: https://github.com/kornetkarawang/SmartCLIP/commit/5a05b29

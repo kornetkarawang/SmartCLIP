@@ -56,6 +56,7 @@ import { ExportRenderPanel } from './components/ExportRenderPanel';
 import { AiSettingsPanel } from './components/AiSettingsPanel';
 import { CloudProjectsPanel } from './components/CloudProjectsPanel';
 import { ClipStudioPanel } from './components/ClipStudioPanel';
+import { VideoTrackPanel } from './components/VideoTrackPanel';
 
 function createInitialWindows(vw: number): Record<WindowId, FloatingWindowState> {
   const isCompact = vw < 1024;
@@ -129,6 +130,17 @@ function createInitialWindows(vw: number): Record<WindowId, FloatingWindowState>
       dockEdge: 'right',
       movedByUser: false,
     },
+    track: {
+      id: 'track',
+      title: 'Video Track',
+      open: false,
+      minimized: false,
+      x: Math.min(360, Math.max(16, Math.round(vw / 2 - 200))),
+      y: 88,
+      width: 400,
+      zIndex: 26,
+      movedByUser: false,
+    },
   };
 }
 
@@ -179,6 +191,14 @@ export default function App() {
   const [keyframes, setKeyframes] = useState<CropKeyframe[]>(DEMO_INITIAL_KEYFRAMES);
   const [isTracking, setIsTracking] = useState(false);
   const [trackingError, setTrackingError] = useState<string | null>(null);
+
+  // Active Speaker detection state
+  const [isDetectingSpeaker, setIsDetectingSpeaker] = useState(false);
+  const [speakerError, setSpeakerError] = useState<string | null>(null);
+  const [speakerNotice, setSpeakerNotice] = useState<string | null>(null);
+
+  // Video Track cut points (absolute seconds within the In/Out region)
+  const [cutPoints, setCutPoints] = useState<number[]>([]);
 
   // Subtitle state
   const [subtitlesEnabled, setSubtitlesEnabled] = useState(true);
@@ -460,6 +480,7 @@ export default function App() {
       setClipDuration(Math.min(5, dur));
       setClipError(null);
       setClipNotice(null);
+      setCutPoints([]);
       setKeyframes([
         {
           id: `kf-init-${Date.now()}`,
@@ -492,6 +513,7 @@ export default function App() {
     setClipDuration(Math.min(5, DEMO_VIDEO_DURATION));
     setClipError(null);
     setClipNotice(null);
+    setCutPoints([]);
     setKeyframes(DEMO_INITIAL_KEYFRAMES);
     setSubtitles(DEMO_INITIAL_SUBTITLES);
     setTrackingError(null);
@@ -592,6 +614,121 @@ export default function App() {
       );
     } finally {
       setIsTracking(false);
+    }
+  };
+
+  const handleDetectActiveSpeaker = async () => {
+    if (media.isDemo || !uploadedFile) {
+      setSpeakerError('Impor video nyata terlebih dahulu untuk deteksi pembicara aktif.');
+      return;
+    }
+    setIsDetectingSpeaker(true);
+    setSpeakerError(null);
+    setSpeakerNotice(null);
+    try {
+      const regionStart = clipStart;
+      const regionEnd = Math.min(media.duration, clipStart + clipDuration);
+      const span = Math.max(0.5, regionEnd - regionStart);
+      const sampleCount = Math.min(16, Math.max(6, Math.round(span / 2)));
+
+      const frames = await sampleFramesForTracking(
+        videoRef.current,
+        media.isDemo,
+        media.duration,
+        sampleCount,
+        regionStart,
+        regionEnd
+      );
+
+      const res = await fetch('/api/ai/active-speaker', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          frames,
+          provider: aiConfig.provider,
+          geminiModel: aiConfig.geminiVisionModel,
+          openaiConfig:
+            aiConfig.provider === 'openai'
+              ? {
+                  baseUrl: aiConfig.openaiBaseUrl,
+                  apiKey: aiConfig.openaiApiKey,
+                  visionModel: aiConfig.openaiVisionModel,
+                  visionFallbacks: aiConfig.openaiVisionFallbacks,
+                  fallbackToGemini: aiConfig.fallbackToGemini,
+                }
+              : undefined,
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Gagal mendeteksi pembicara aktif.');
+      }
+
+      if (data.model) {
+        setLastAiRun({
+          provider: String(data.provider || aiConfig.provider),
+          model: String(data.model),
+          fallbackUsed: Boolean(data.fallbackUsed),
+        });
+      }
+
+      // Build speaker-following crop keyframes with a hold-on-gap rule:
+      // keep framing the current speaker while silent, switch only when a
+      // different speaker is clearly talking. This avoids jitter between people.
+      const sorted = [...(data.tracks || [])].sort(
+        (a: { time: number }, b: { time: number }) => a.time - b.time
+      );
+      const built: CropKeyframe[] = [];
+      let activeId = sorted.length ? Number(sorted[0].speakerId) || 0 : 0;
+      let lastCx = 0.5;
+      let lastCy = 0.4;
+      sorted.forEach((t: {
+        time: number; centerX: number; centerY: number; speakerId?: number;
+        isSpeaking?: boolean; label?: string;
+      }, idx: number) => {
+        const speaking = t.isSpeaking !== false;
+        const sid = Number.isFinite(Number(t.speakerId)) ? Math.round(Number(t.speakerId)) : activeId;
+        let cx: number;
+        let cy: number;
+        if (!speaking) {
+          cx = lastCx;
+          cy = lastCy;
+        } else if (sid !== activeId) {
+          activeId = sid;
+          cx = Number(t.centerX);
+          cy = Number(t.centerY);
+        } else {
+          cx = Number(t.centerX);
+          cy = Number(t.centerY);
+        }
+        if (!Number.isFinite(cx)) cx = lastCx;
+        if (!Number.isFinite(cy)) cy = lastCy;
+        lastCx = cx;
+        lastCy = cy;
+        built.push({
+          id: `spk-kf-${Date.now()}-${idx}`,
+          time: Number(t.time) || 0,
+          centerX: cx,
+          centerY: cy,
+          zoom: 1.18,
+          label: t.label || 'Pembicara Aktif',
+          source: 'ai' as const,
+        });
+      });
+
+      const stabilized = applyDeadzoneFilter(built, deadzone);
+      setKeyframes(stabilized);
+      setCropMode('auto');
+      setSpeakerNotice(
+        `Auto-reframe pembicara aktif diterapkan pada ${built.length} titik (${regionStart.toFixed(0)}s–${regionEnd.toFixed(0)}s).`
+      );
+    } catch (err) {
+      setSpeakerError(
+        err instanceof Error ? err.message : 'Terjadi kesalahan saat deteksi pembicara.'
+      );
+    } finally {
+      setIsDetectingSpeaker(false);
     }
   };
 
@@ -779,13 +916,13 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const handleCreateClip = async () => {
+  const renderRegionToCollection = async (startRaw: number, endRaw: number) => {
     if (media.isDemo || !uploadedFile) {
       setClipError('Impor video nyata terlebih dahulu untuk membuat klip.');
       return;
     }
-    const start = Math.max(0, Math.min(clipStart, media.duration - 0.5));
-    const end = Math.min(media.duration, start + clipDuration);
+    const start = Math.max(0, Math.min(startRaw, media.duration - 0.2));
+    const end = Math.min(media.duration, Math.max(start + 0.2, endRaw));
     if (end - start < 0.2) {
       setClipError('Rentang klip terlalu pendek (minimal 0,2 detik).');
       return;
@@ -855,6 +992,51 @@ export default function App() {
       setIsClipping(false);
       clipAbortRef.current = null;
     }
+  };
+
+  const handleCreateClip = () => {
+    const start = clipStart;
+    const end = Math.min(media.duration, clipStart + clipDuration);
+    return renderRegionToCollection(start, end);
+  };
+
+  const handleClipSegment = (start: number, end: number) => {
+    return renderRegionToCollection(start, end);
+  };
+
+  // ---- Video Track: Cut & Trim ----
+  const handleAddCutAtPlayhead = () => {
+    const inT = clipStart;
+    const outT = Math.min(media.duration, clipStart + clipDuration);
+    const t = Number(currentTime.toFixed(2));
+    if (t <= inT + 0.2 || t >= outT - 0.2) {
+      setClipNotice('Posisikan playhead di dalam rentang In–Out untuk melakukan Cut.');
+      return;
+    }
+    setCutPoints((prev) => {
+      if (prev.some((c) => Math.abs(c - t) < 0.2)) return prev;
+      return [...prev, t].sort((a, b) => a - b);
+    });
+  };
+
+  const handleRemoveCut = (time: number) => {
+    setCutPoints((prev) => prev.filter((c) => Math.abs(c - time) > 0.05));
+  };
+
+  const handleClearCuts = () => setCutPoints([]);
+
+  const handleTrimIn = (t: number) => {
+    const outT = Math.min(media.duration, clipStart + clipDuration);
+    const inT = Math.max(0, Math.min(t, outT - 0.5));
+    setClipStart(Number(inT.toFixed(2)));
+    setClipDuration(Number((outT - inT).toFixed(2)));
+    setCutPoints((prev) => prev.filter((c) => c > inT + 0.2 && c < outT - 0.2));
+  };
+
+  const handleTrimOut = (t: number) => {
+    const outT = Math.min(media.duration, Math.max(clipStart + 0.5, t));
+    setClipDuration(Number((outT - clipStart).toFixed(2)));
+    setCutPoints((prev) => prev.filter((c) => c > clipStart + 0.2 && c < outT - 0.2));
   };
 
   const handleCancelClip = () => {
@@ -1046,6 +1228,9 @@ export default function App() {
   const handleLoadProject = (proj: CloudProjectRecord) => {
     setActiveProjectId(proj.id);
     setActiveProjectTitle(proj.title);
+    setCutPoints([]);
+    setClipStart(0);
+    setClipDuration(Math.min(5, proj.mediaDuration || 5));
     setAspectRatio(proj.aspectRatio);
     setCropMode(proj.cropMode);
     setManualCrop({
@@ -1180,6 +1365,7 @@ export default function App() {
       icon: <FolderKanban className="w-3.5 h-3.5" />,
     },
     { id: 'clips', label: 'Koleksi Clip', icon: <Scissors className="w-3.5 h-3.5" /> },
+    { id: 'track', label: 'Video Track', icon: <Film className="w-3.5 h-3.5" /> },
   ];
 
   // Derived clip window (Mark In / Mark Out) for the preview timeline + panel.
@@ -1459,6 +1645,41 @@ export default function App() {
           clips={clips}
           onDeleteClip={handleDeleteClip}
           onLoadClipToEditor={handleLoadClipToEditor}
+        />
+      </FloatingWindow>
+
+      <FloatingWindow
+        win={windows.track}
+        onFocus={focusWindow}
+        onMove={moveWindow}
+        onToggleMinimize={toggleMinimizeWindow}
+        onClose={closeWindow}
+      >
+        <VideoTrackPanel
+          mediaName={media.name}
+          duration={media.duration}
+          currentTime={currentTime}
+          isDemo={media.isDemo}
+          clipIn={clipIn}
+          clipOut={clipOut}
+          cutPoints={cutPoints}
+          keyframes={keyframes}
+          subtitles={subtitlesEnabled ? subtitles : []}
+          onSeek={handleSeek}
+          onTrimIn={handleTrimIn}
+          onTrimOut={handleTrimOut}
+          onMarkIn={handleMarkIn}
+          onMarkOut={handleMarkOut}
+          onAddCutAtPlayhead={handleAddCutAtPlayhead}
+          onRemoveCut={handleRemoveCut}
+          onClearCuts={handleClearCuts}
+          onClipSegment={handleClipSegment}
+          onDetectActiveSpeaker={handleDetectActiveSpeaker}
+          isDetectingSpeaker={isDetectingSpeaker}
+          speakerError={speakerError}
+          speakerNotice={speakerNotice}
+          isClipping={isClipping}
+          clipNotice={clipNotice}
         />
       </FloatingWindow>
     </div>
