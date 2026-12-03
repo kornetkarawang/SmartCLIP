@@ -1,0 +1,6 @@
+{
+  "name": "SmartCLIP",
+  "description": "Studio editing video otomatis untuk mengubah video landscape menjadi format vertikal TikTok & Reels dengan Smart Cropping AI, subtitle dinamis, dan render langsung.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
